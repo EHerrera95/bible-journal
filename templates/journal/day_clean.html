@@ -1,0 +1,115 @@
+{% extends "journal/base.html" %}
+{% block title %}Cleaning — Bible Journal{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1 class="page-title">{% if zone %}{{ zone.name }}{% else %}Cleaning{% endif %}</h1>
+    <p class="page-subtitle">This week's zone, 15 minutes a day</p>
+</div>
+
+<div class="card" style="text-align:center;">
+    <p class="cl-time" id="cl-time">15:00</p>
+    <p id="cl-msg">Do what fits. Stop when it rings, even mid-task.</p>
+    <button type="button" class="btn btn-gold" id="cl-go" style="margin-top:0.75rem;">Start</button>
+</div>
+
+{% if zone %}
+<div class="card">
+    <h2 class="card-title">This week's list</h2>
+    <ul class="cl-list" id="cl-list" data-key="zone-{{ week_start|date:'Y-m-d' }}">
+        {% for t in zone.tasks.all %}
+        <li><label><input type="checkbox" data-id="{{ t.pk }}" autocomplete="off"> <span>{{ t.text }}</span></label></li>
+        {% endfor %}
+    </ul>
+    <p class="cl-small">Pick up where you left off each day. These ticks stay on this phone and clear on Monday.</p>
+</div>
+{% endif %}
+
+<div class="card">
+    <h2 class="card-title">Every night: reset the kitchen</h2>
+    <p>Load or wash the dishes, wipe the counters, then scrub the sink and dry it. You start tomorrow with one clean spot.</p>
+    <h2 class="card-title" style="margin:1.25rem 0 0.25rem;">Hot spots</h2>
+    <p>{{ hot_spots }}</p>
+</div>
+
+<div class="card">
+    <h2 class="card-title">Once a week: the home blessing hour</h2>
+    <p>About ten minutes each, or less. Good enough is the goal.</p>
+    <ul class="cl-plain">{% for t in blessing %}<li>{{ t }}</li>{% endfor %}</ul>
+</div>
+
+<div class="card">
+    <h2 class="card-title">The rotation</h2>
+    {% for z in zones %}
+    <details>
+        <summary>Week {{ z.week }}: {{ z.name }}{% if z == zone %} (now){% endif %}</summary>
+        <ul class="cl-plain">{% for t in z.tasks.all %}<li>{{ t.text }}</li>{% endfor %}</ul>
+    </details>
+    {% endfor %}
+    <p class="cl-small">Weeks run Monday to Sunday. Week 5 comes up only in months with five Mondays.</p>
+</div>
+
+<a href="{% url 'today' %}" class="back-link">← Back to Today</a>
+
+<style>
+.cl-time { font-family: 'Playfair Display', serif; font-size: 3rem; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums lining-nums; }
+.cl-list { list-style: none; }
+.cl-list li + li { border-top: 1px solid var(--parchment-mid); }
+.cl-list label { display: flex; align-items: center; gap: 0.8rem; min-height: 48px; padding: 0.4rem 0; line-height: 1.4; cursor: pointer; }
+.cl-list input { width: 1.3rem; height: 1.3rem; flex: none; accent-color: var(--gold); }
+.cl-list input:checked + span { color: var(--ink-muted); text-decoration: line-through; }
+.cl-plain { margin: 0.4rem 0 0.4rem 1.2rem; }
+.cl-small { font-family: 'Crimson Pro', serif; color: var(--ink-muted); margin-top: 0.75rem; line-height: 1.5; }
+.card summary { cursor: pointer; padding: 0.5rem 0; }
+</style>
+
+<script>
+(function () {
+    const time = document.getElementById("cl-time"), go = document.getElementById("cl-go"), msg = document.getElementById("cl-msg");
+    let left = 900, endsAt = 0, timer = null, audio = null, lock = null;
+
+    function show() {
+        const s = Math.max(0, Math.ceil(left));
+        time.textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+    }
+    function stop() { clearInterval(timer); timer = null; if (lock) { lock.release(); lock = null; } }
+    function ring() {
+        if (!audio) return;
+        [0, 0.4, 0.8].forEach((t) => {
+            const o = audio.createOscillator(), g = audio.createGain();
+            o.frequency.value = 880; g.gain.value = 0.2;
+            o.connect(g).connect(audio.destination);
+            o.start(audio.currentTime + t); o.stop(audio.currentTime + t + 0.25);
+        });
+    }
+    go.addEventListener("click", async () => {
+        if (timer) { stop(); go.textContent = "Resume"; return; }
+        try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch (e) { /* silent */ }
+        if (left <= 0) left = 900;
+        endsAt = Date.now() + left * 1000;
+        go.textContent = "Pause";
+        timer = setInterval(() => {
+            left = (endsAt - Date.now()) / 1000;
+            show();
+            if (left <= 0) { stop(); left = 0; ring(); go.textContent = "Start over"; msg.textContent = "Time's up. Stop there and check it off."; }
+        }, 250);
+        try { lock = await navigator.wakeLock.request("screen"); } catch (e) { /* not supported */ }
+    });
+
+    // Task ticks are a convenience on this device only.
+    const list = document.getElementById("cl-list");
+    if (!list) return;
+    const key = list.dataset.key;
+    let done = [];
+    try {
+        done = JSON.parse(localStorage.getItem(key)) || [];
+        Object.keys(localStorage).filter((k) => k.startsWith("zone-") && k !== key).forEach((k) => localStorage.removeItem(k));
+    } catch (e) { /* storage off */ }
+    list.querySelectorAll("input").forEach((b) => { b.checked = done.includes(b.dataset.id); });
+    list.addEventListener("change", () => {
+        done = [...list.querySelectorAll("input:checked")].map((b) => b.dataset.id);
+        try { localStorage.setItem(key, JSON.stringify(done)); } catch (e) { /* storage off */ }
+    });
+})();
+</script>
+{% endblock %}

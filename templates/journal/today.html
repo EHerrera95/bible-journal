@@ -4,7 +4,7 @@
 {% block content %}
 
 <div class="page-header">
-    <h1 class="page-title">Today's Reading</h1>
+    <h1 class="page-title">Today</h1>
     <p class="page-subtitle">{{ today|date:"l, F j, Y" }}</p>
 </div>
 
@@ -16,6 +16,12 @@
         <p class="verse-hero-text">&ldquo;{{ daily_verse.text }}&rdquo;</p>
         <p class="verse-hero-ref">{{ daily_verse.reference }} <span>{{ daily_verse.translation }}</span></p>
     </a>
+    {% endif %}
+
+    {% if day %}{% include "journal/_day_card.html" %}{% endif %}
+
+    {% if command_app_url %}
+    <p style="margin:-0.5rem 0 1.5rem; font-family:'Crimson Pro',serif;"><a href="{{ command_app_url }}" target="_blank" rel="noopener noreferrer" style="display:inline-block; padding:0.5rem 0;">Cleaning, bills and calendar: open the Command App →</a></p>
     {% endif %}
 
     <div style="display:grid; grid-template-columns:1fr 1fr; gap:1rem; margin-bottom:2rem;">

@@ -1,5 +1,7 @@
 from django import forms
-from .models import JournalEntry
+from django.utils import timezone
+
+from .models import HabitItem, JournalEntry
 
 
 SOAP_PLACEHOLDERS = {
@@ -80,9 +82,8 @@ class BackfillJournalEntryForm(forms.ModelForm):
         widgets = SOAP_WIDGETS
 
     def clean_entry_date(self):
-        from datetime import date
         d = self.cleaned_data.get("entry_date")
-        if d and d > date.today():
+        if d and d > timezone.localdate():
             raise forms.ValidationError("Entry date cannot be in the future.")
         return d
 
@@ -101,3 +102,20 @@ class MarkReadForm(forms.Form):
         if sv and ev and ev < sv:
             raise forms.ValidationError("End verse must be ≥ start verse.")
         return cleaned
+
+
+class HabitItemForm(forms.ModelForm):
+    """Add or edit one Perfect Day checklist item (the user comes from instance)."""
+
+    points = forms.IntegerField(min_value=0, max_value=100, initial=5)
+
+    class Meta:
+        model  = HabitItem
+        fields = ["name", "detail", "category", "points", "is_core", "active"]
+
+    def clean_name(self):
+        name = self.cleaned_data["name"]
+        clash = HabitItem.objects.filter(user=self.instance.user, name__iexact=name)
+        if clash.exclude(pk=self.instance.pk).exists():
+            raise forms.ValidationError("You already have an item with that name.")
+        return name

@@ -1,0 +1,16 @@
+{% extends "journal/base.html" %}
+{% block title %}{{ day.date|date:"M j" }} — Perfect Day{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1 class="page-title">{% if day.is_today %}Today{% else %}{{ day.date|date:"l" }}{% endif %}</h1>
+    <p class="page-subtitle">{{ day.date|date:"F j, Y" }}{% if not day.editable %}. Closed: days can be changed for a week.{% endif %}</p>
+</div>
+
+{% include "journal/_day_card.html" %}
+
+<div class="action-row" style="justify-content:space-between; margin-top:0;">
+    {% if prev_day %}<a href="?date={{ prev_day|date:'Y-m-d' }}">← {{ prev_day|date:"D, M j" }}</a>{% else %}<span></span>{% endif %}
+    {% if next_day %}<a href="?date={{ next_day|date:'Y-m-d' }}">{{ next_day|date:"D, M j" }} →</a>{% endif %}
+</div>
+{% endblock %}

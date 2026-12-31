@@ -1,0 +1,11 @@
+<li class="day-row{% if row.done %} is-done{% endif %}">
+    <label>
+        <input type="checkbox" data-item="{{ row.item_id }}" autocomplete="off"{% if row.done %} checked{% endif %}{% if row.locked %} disabled{% endif %}>
+        <span>
+            <span class="day-row-name">{{ row.item.name }}</span>
+            {% if row.item.detail %}<span class="day-row-detail">{{ row.item.detail }}</span>{% endif %}
+        </span>
+    </label>
+    {% if row.url %}<a href="{{ row.url }}" aria-label="{{ row.url_text }}: {{ row.item.name }}">{{ row.url_text }}</a>{% endif %}
+    <span class="day-row-points" title="points">{{ row.points }}</span>
+</li>

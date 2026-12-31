@@ -17,3 +17,11 @@ staticfiles/
 
 # Railway secrets (paste into Railway Raw Editor, never commit)
 .env.railway
+
+# Home server (secrets, private journal backups, logs)
+.env.home
+backups/
+logs/
+
+# Personal app summary for sharing by hand
+APP_CONTEXT.md

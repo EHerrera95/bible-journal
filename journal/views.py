@@ -1,7 +1,6 @@
 from datetime import date, timedelta, time as dtime
 import json
-import re
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
+from zoneinfo import available_timezones
 
 from django.conf import settings
 from django.http import HttpResponse, HttpResponseBadRequest
@@ -21,8 +20,11 @@ from .forms import (
     BackfillJournalEntryForm, MarkReadForm,
 )
 from .bible_data import BIBLE_BOOKS, BOOKS_BY_ID, OT_BOOKS, NT_BOOKS, verse_count
+from . import habits
 from .models import DailyVerse, PushSubscription
+from .export import export_data
 from .push import push_configured, send_verse_to_user
+from .reading import delete_entry, record_chapters
 from .verses import verse_for
 
 
@@ -38,7 +40,7 @@ def home_view(request):
 
 @login_required
 def today_view(request):
-    today     = date.today()
+    today     = dj_tz.localdate()
     yesterday = today - timedelta(days=1)
 
     profile, _ = Profile.objects.get_or_create(user=request.user)
@@ -104,6 +106,8 @@ def today_view(request):
         "is_sequential":   profile.is_sequential if has_plan else False,
         "profile":         profile,
         "daily_verse":     verse_for(_user_local_date(profile)),
+        "day":             habits.day_summary(request.user, profile, today),
+        "command_app_url": settings.COMMAND_APP_URL,
     }
     return render(request, "journal/today.html", context)
 
@@ -148,7 +152,7 @@ def plans_view(request):
         lowest_completed_day[item["plan_day__plan_id"]] = item["min_day"]
 
     from datetime import timedelta as _td
-    today = date.today()
+    today = dj_tz.localdate()
 
     plan_data = []
     for plan in plans:
@@ -164,7 +168,7 @@ def plans_view(request):
             earliest_dt = earliest_completion[plan.id]
             min_day     = lowest_completed_day.get(plan.id, 1)
             # earliest completion was on day `min_day`, so start = that date - (min_day-1) days
-            earliest_date = earliest_dt.date() if hasattr(earliest_dt, "date") else earliest_dt
+            earliest_date = dj_tz.localtime(earliest_dt).date()
             original_start = earliest_date - _td(days=min_day - 1)
 
         # For the active plan use the stored start date (user may have adjusted it)
@@ -206,7 +210,7 @@ def select_plan_view(request):
     profile, _ = Profile.objects.get_or_create(user=request.user)
     plan_id    = request.POST.get("plan_id")
     book_id    = request.POST.get("book_id")
-    start_date = request.POST.get("start_date") or str(date.today())
+    start_date = request.POST.get("start_date") or str(dj_tz.localdate())
     plan_mode  = request.POST.get("plan_mode", Profile.PLAN_MODE_CALENDAR)
 
     # Validate mode value
@@ -217,7 +221,7 @@ def select_plan_view(request):
     try:
         start = date.fromisoformat(start_date)
     except ValueError:
-        start = date.today()
+        start = dj_tz.localdate()
 
     if book_id and not plan_id:
         book = BOOKS_BY_ID.get(book_id.upper())
@@ -269,7 +273,7 @@ def journal_today_view(request):
     if not profile.reading_plan or not profile.plan_start_date:
         return redirect("today")
 
-    today      = date.today()
+    today      = dj_tz.localdate()
     day_number = profile.current_day_number(today)
     plan_day   = (
         PlanDay.objects
@@ -296,6 +300,7 @@ def journal_today_view(request):
             entry.journal_type = JournalEntry.JOURNAL_TYPE_PLAN
             entry.save()
             _ensure_completion(request.user, plan_day, entry)
+            record_chapters(entry)
             return redirect("today")
     else:
         form = JournalEntryForm(instance=journal_entry)
@@ -314,7 +319,7 @@ def journal_today_view(request):
 
 @login_required
 def journal_free_view(request):
-    today         = date.today()
+    today         = dj_tz.localdate()
     journal_entry = (
         JournalEntry.objects
         .filter(user=request.user, entry_date=today)
@@ -347,7 +352,7 @@ def journal_free_view(request):
             entry.journal_type = JournalEntry.JOURNAL_TYPE_FREE
             entry.plan_day     = None
             entry.save()
-            _auto_record_from_ref(request.user, entry.passage_ref, entry)
+            record_chapters(entry)
             return redirect("today")
     else:
         initial = {"passage_ref": prefill_ref} if prefill_ref else {}
@@ -416,7 +421,7 @@ def journal_entry_view(request, entry_date_str):
     except ValueError:
         return redirect("journal_history")
 
-    if entry_date > date.today():
+    if entry_date > dj_tz.localdate():
         return redirect("journal_history")
 
     # Fetch existing entry for this user + date (may be None)
@@ -430,7 +435,7 @@ def journal_entry_view(request, entry_date_str):
     # ── DELETE ────────────────────────────────────────────────────────────────
     if request.method == "POST" and request.POST.get("action") == "delete":
         if journal_entry:
-            journal_entry.delete()
+            delete_entry(journal_entry)
         return redirect("journal_history")
 
     # ── SAVE (POST) ───────────────────────────────────────────────────────────
@@ -478,8 +483,7 @@ def journal_entry_view(request, entry_date_str):
                 if linked_plan_day:
                     _ensure_completion(request.user, linked_plan_day, entry)
 
-                if entry.passage_ref:
-                    _auto_record_from_ref(request.user, entry.passage_ref, entry)
+                record_chapters(entry)
                 return redirect("journal_history")
 
     # ── GET ───────────────────────────────────────────────────────────────────
@@ -540,10 +544,10 @@ def journal_backfill_view(request):
     try:
         target = date.fromisoformat(raw)
     except ValueError:
-        target = date.today() - timedelta(days=1)
+        target = dj_tz.localdate() - timedelta(days=1)
 
-    if target > date.today():
-        target = date.today()
+    if target > dj_tz.localdate():
+        target = dj_tz.localdate()
 
     return redirect("journal_entry", entry_date_str=str(target))
 
@@ -568,33 +572,9 @@ def _ensure_completion(user, plan_day, journal_entry=None):
     )
     # If completion already exists but has no journal_entry linked, update it
     if obj.journal_entry is None and journal_entry is not None:
+        # source stays as it was, so deleting the entry won't undo a manual mark
         obj.journal_entry = journal_entry
-        obj.source        = PlanDayCompletion.SOURCE_JOURNAL
-        obj.save(update_fields=["journal_entry", "source"])
-
-def _auto_record_from_ref(user, ref, entry):
-    if not ref:
-        return
-    ref = ref.strip()
-    for book in BIBLE_BOOKS:
-        if ref.lower().startswith(book["name"].lower()):
-            remainder = ref[len(book["name"]):].strip()
-            m         = re.match(r"(\d+)", remainder)
-            if m:
-                chapter = int(m.group(1))
-                if 1 <= chapter <= len(book["verses"]):
-                    ReadingRecord.objects.get_or_create(
-                        user=user,
-                        book_id=book["id"],
-                        chapter=chapter,
-                        start_verse=None,
-                        end_verse=None,
-                        defaults={
-                            "source":        ReadingRecord.SOURCE_JOURNAL,
-                            "journal_entry": entry,
-                        },
-                    )
-            return
+        obj.save(update_fields=["journal_entry"])
 
 
 # ── Bible Progress ────────────────────────────────────────────────────────────
@@ -703,7 +683,7 @@ def schedule_view(request):
     if not profile.reading_plan or not profile.plan_start_date:
         return redirect("plans")
 
-    today      = date.today()
+    today      = dj_tz.localdate()
     day_number = profile.current_day_number()
 
     # All PlanDays for this plan
@@ -859,6 +839,19 @@ def mark_plan_day_view(request):
     })
 
 
+# ── Export ───────────────────────────────────────────────────────────────────
+
+@login_required
+@cache_control(private=True, no_store=True)
+def export_view(request):
+    profile, _ = Profile.objects.get_or_create(user=request.user)
+    response = JsonResponse(export_data(request.user, profile),
+                            json_dumps_params={"indent": 2, "ensure_ascii": False})
+    name = f"bible-journal-{profile.local_today().isoformat()}.json"
+    response["Content-Disposition"] = f'attachment; filename="{name}"'
+    return response
+
+
 # ── Mobile app (PWA): manifest + service worker ──────────────────────────────
 
 
@@ -888,10 +881,7 @@ def service_worker_view(request):
 
 
 def _user_local_date(profile):
-    try:
-        return dj_tz.now().astimezone(ZoneInfo(profile.timezone)).date()
-    except (ZoneInfoNotFoundError, ValueError):
-        return date.today()
+    return profile.local_today()
 
 
 # ── Daily verse ──────────────────────────────────────────────────────────────
@@ -923,6 +913,11 @@ def notifications_view(request):
         if tz in available_timezones():
             profile.timezone = tz
         profile.verse_notifications = request.POST.get("verse_notifications") == "on"
+        try:
+            profile.day_reminder_time = dtime.fromisoformat(request.POST.get("day_reminder_time", ""))
+        except ValueError:
+            pass
+        profile.day_reminder = request.POST.get("day_reminder") == "on"
         profile.save()
         saved = True
 

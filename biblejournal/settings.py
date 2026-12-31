@@ -65,6 +65,7 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'journal.middleware.UserTimezoneMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
@@ -160,6 +161,9 @@ SESSION_COOKIE_AGE = 60 * 60 * 24 * 90
 DAILY_VERSE_SOURCE = os.environ.get("DAILY_VERSE_SOURCE", "ourmanna")
 
 # Web Push (VAPID) keys. Generate once with:  python manage.py generate_vapid_keys
+# Optional link to the household Command App, shown on Today
+COMMAND_APP_URL = os.environ.get("COMMAND_APP_URL", "")
+
 VAPID_PUBLIC_KEY  = os.environ.get("VAPID_PUBLIC_KEY", "")
 VAPID_PRIVATE_KEY = os.environ.get("VAPID_PRIVATE_KEY", "")
 # Contact the push services can reach you at: "mailto:you@example.com" or your site URL.

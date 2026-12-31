@@ -1,5 +1,5 @@
 from django.urls import path
-from . import views
+from . import day_views, views
 
 urlpatterns = [
     path("",                                views.home_view,            name="home"),
@@ -28,12 +28,23 @@ urlpatterns = [
     path("progress/",                       views.progress_view,        name="progress"),
     path("mark-read/",                      views.mark_read_view,       name="mark_read"),
 
+    # Perfect Day tracker
+    path("day/",                            day_views.day_view,          name="day"),
+    path("day/toggle/",                     day_views.day_toggle_view,   name="day_toggle"),
+    path("day/history/",                    day_views.day_history_view,  name="day_history"),
+    path("day/settings/",                   day_views.day_settings_view, name="day_settings"),
+    path("day/stretch/",                    day_views.day_stretch_view,  name="day_stretch"),
+    path("day/clean/",                      day_views.day_clean_view,    name="day_clean"),
+
     # Daily verse + notifications
     path("verse/",                          views.verse_view,           name="verse"),
     path("settings/notifications/",         views.notifications_view,   name="notifications"),
     path("push/subscribe/",                 views.push_subscribe_view,  name="push_subscribe"),
     path("push/unsubscribe/",               views.push_unsubscribe_view, name="push_unsubscribe"),
     path("push/test/",                      views.push_test_view,       name="push_test"),
+
+    # Copy of everything logged, as a JSON file
+    path("export/",                         views.export_view,          name="export"),
 
     # Mobile app (PWA) — must live at the site root
     path("manifest.webmanifest",            views.manifest_view,        name="manifest"),

@@ -1,6 +1,9 @@
 from django.db import models
 from django.contrib.auth.models import User
-from datetime import date, time
+from datetime import time
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from django.utils import timezone as dj_tz
 
 
 class ReadingPlan(models.Model):
@@ -79,7 +82,7 @@ class Profile(models.Model):
             return all_day_numbers[-1]
 
         # Calendar mode (default)
-        today = today or date.today()
+        today = today or self.local_today()
         delta = (today - self.plan_start_date).days
         return max(delta + 1, 1)
 
@@ -88,6 +91,21 @@ class Profile(models.Model):
     notify_time          = models.TimeField(default=time(7, 0))
     timezone             = models.CharField(max_length=64, default="America/Chicago")
     last_verse_push_date = models.DateField(null=True, blank=True)
+
+    # Evening Perfect Day reminder
+    day_reminder           = models.BooleanField(default=False)
+    day_reminder_time      = models.TimeField(default=time(20, 0))
+    last_day_reminder_date = models.DateField(null=True, blank=True)
+
+    @property
+    def tzinfo(self):
+        try:
+            return ZoneInfo(self.timezone)
+        except (ZoneInfoNotFoundError, ValueError):
+            return ZoneInfo("UTC")
+
+    def local_today(self):
+        return dj_tz.localdate(timezone=self.tzinfo)
 
     @property
     def is_sequential(self):
@@ -249,7 +267,7 @@ class ReadingRecord(models.Model):
     chapter    = models.PositiveSmallIntegerField()
     start_verse = models.PositiveSmallIntegerField(null=True, blank=True)
     end_verse   = models.PositiveSmallIntegerField(null=True, blank=True)
-    date_read   = models.DateField(default=date.today)
+    date_read   = models.DateField(default=dj_tz.localdate)
     source      = models.CharField(
         max_length=10,
         choices=SOURCE_CHOICES,
@@ -304,3 +322,97 @@ class PushSubscription(models.Model):
 
     def __str__(self):
         return f"{self.user.username} — {self.endpoint[:40]}…"
+
+
+# ── Perfect Day tracker ──────────────────────────────────────────────────────
+
+class HabitItem(models.Model):
+    """One line on a user's daily checklist."""
+    SOURCE_NONE    = ""
+    SOURCE_BIBLE   = "bible"
+    SOURCE_JOURNAL = "journal"
+    SOURCE_CHOICES = [
+        (SOURCE_NONE,    "Checked by hand"),
+        (SOURCE_BIBLE,   "Bible reading"),
+        (SOURCE_JOURNAL, "Journal entry"),
+    ]
+    GUIDE_CHOICES = [
+        ("",        "None"),
+        ("stretch", "Stretch routine"),
+        ("clean",   "Cleaning zones"),
+    ]
+    CATEGORY_CHOICES = [
+        ("faith",    "Faith"),
+        ("movement", "Movement"),
+        ("care",     "Hygiene & health"),
+        ("home",     "Home"),
+        ("family",   "Family"),
+    ]
+
+    user        = models.ForeignKey(User, on_delete=models.CASCADE, related_name="habit_items")
+    name        = models.CharField(max_length=80)
+    detail      = models.CharField(max_length=160, blank=True)
+    category    = models.CharField(max_length=10, choices=CATEGORY_CHOICES, default="care")
+    points      = models.PositiveSmallIntegerField(default=5)
+    is_core     = models.BooleanField(default=True)
+    auto_source = models.CharField(max_length=10, choices=SOURCE_CHOICES, blank=True, default=SOURCE_NONE)
+    guide       = models.CharField(max_length=10, choices=GUIDE_CHOICES, blank=True, default="")
+    active      = models.BooleanField(default=True)
+    sort_order  = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["sort_order", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["user", "name"], name="unique_habit_name_per_user"),
+        ]
+
+    def __str__(self):
+        return f"{self.user.username} — {self.name}"
+
+
+class HabitCheck(models.Model):
+    """
+    One checklist item on one day. A row exists for every active item every
+    day, done or not, and keeps that day's points, so later changes to the
+    checklist never rewrite past scores.
+    """
+    user    = models.ForeignKey(User, on_delete=models.CASCADE, related_name="habit_checks")
+    item    = models.ForeignKey(HabitItem, on_delete=models.CASCADE, related_name="checks")
+    date    = models.DateField()
+    checked = models.BooleanField(default=False)  # by hand; automatic credit is worked out live
+    points  = models.PositiveSmallIntegerField()
+    is_core = models.BooleanField()
+
+    class Meta:
+        ordering = ["-date", "item__sort_order", "item_id"]
+        constraints = [
+            models.UniqueConstraint(fields=["item", "date"], name="unique_habit_item_per_day"),
+        ]
+        indexes = [models.Index(fields=["user", "date"])]
+
+    def __str__(self):
+        return f"{self.date} — {self.item.name}"
+
+
+class CleaningZone(models.Model):
+    """An area of the house that gets the daily 15 minutes for one week."""
+    week = models.PositiveSmallIntegerField(unique=True)  # 1–5, week of the month
+    name = models.CharField(max_length=80)
+
+    class Meta:
+        ordering = ["week"]
+
+    def __str__(self):
+        return f"Week {self.week}: {self.name}"
+
+
+class ZoneTask(models.Model):
+    zone       = models.ForeignKey(CleaningZone, on_delete=models.CASCADE, related_name="tasks")
+    text       = models.CharField(max_length=160)
+    sort_order = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["sort_order", "id"]
+
+    def __str__(self):
+        return self.text

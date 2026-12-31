@@ -1,0 +1,86 @@
+{% extends "journal/base.html" %}
+{% block title %}Perfect Days — Bible Journal{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1 class="page-title">Perfect Days</h1>
+    <p class="page-subtitle">{{ perfect_total }} perfect and {{ successful_total }} successful out of {{ days_total }} day{{ days_total|pluralize }} tracked</p>
+</div>
+
+<div class="card">
+    <table class="streak-table">
+        <thead><tr><th>Streak</th><th>Now</th><th>Best</th></tr></thead>
+        <tbody>
+            <tr><th>Perfect</th><td>{{ streaks.perfect.current }}</td><td>{{ streaks.perfect.best }}</td></tr>
+            <tr><th>Successful or better</th><td>{{ streaks.successful.current }}</td><td>{{ streaks.successful.best }}</td></tr>
+        </tbody>
+    </table>
+</div>
+
+<div class="card">
+    <div class="cal-head">
+        {% if prev_month %}<a href="?month={{ prev_month|date:'Y-m' }}" aria-label="Previous month">←</a>{% else %}<span></span>{% endif %}
+        <h2>{{ month|date:"F Y" }}</h2>
+        {% if next_month %}<a href="?month={{ next_month|date:'Y-m' }}" aria-label="Next month">→</a>{% else %}<span></span>{% endif %}
+    </div>
+    <div class="cal">
+        {% for d in "SMTWTFS" %}<span class="cal-dow" aria-hidden="true">{{ d }}</span>{% endfor %}
+        {% for week in weeks %}{% for c in week %}
+            {% if not c.in_month %}<span></span>
+            {% elif c.score %}<a href="{% url 'day' %}?date={{ c.date|date:'Y-m-d' }}" class="cal-day cal-{{ c.score.tier }}{% if c.is_today %} cal-today{% endif %}" aria-label="{{ c.date|date:'F j' }}: {{ c.score.label }}, {{ c.score.earned }} points"><span>{{ c.date.day }}</span><strong>{% if c.score.tier == 'perfect' %}★{% else %}{{ c.score.earned }}{% endif %}</strong></a>
+            {% else %}<span class="cal-day"><span>{{ c.date.day }}</span></span>{% endif %}
+        {% endfor %}{% endfor %}
+    </div>
+    <p class="cal-key"><span class="cal-perfect">★ Perfect</span> <span class="cal-successful">Successful</span> <span class="cal-partial">Partial</span> <span class="cal-empty">Nothing done</span></p>
+</div>
+
+<div class="card">
+    <h2 class="card-title">Last 30 days, by item</h2>
+    {% if rates %}
+    <ul class="rates">
+        {% for r in rates %}
+        <li>
+            <span>{{ r.item.name }}{% if not r.item.is_core %} <em>bonus</em>{% endif %}</span>
+            <span class="rate-num">{{ r.done }} of {{ r.total }}</span>
+            <span class="rate-bar"><span style="width:{{ r.pct }}%"></span></span>
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <p style="color:var(--ink-muted);">This fills in after your first full day.</p>
+    {% endif %}
+</div>
+
+<a href="{% url 'today' %}" class="back-link">← Back to Today</a>
+
+<style>
+.streak-table { width: 100%; border-collapse: collapse; }
+.streak-table th { text-align: left; font-weight: 400; }
+.streak-table thead th { font-family: 'Crimson Pro', serif; color: var(--ink-muted); }
+.streak-table td, .streak-table thead th:not(:first-child) { text-align: right; width: 4rem; }
+.streak-table td { font-family: 'Playfair Display', serif; font-size: 1.35rem; font-weight: 700; }
+.streak-table tbody tr { border-top: 1px solid var(--parchment-mid); }
+.streak-table tbody th, .streak-table td { padding: 0.45rem 0; }
+.cal-head { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; text-align: center; margin-bottom: 0.75rem; }
+.cal-head h2 { font-family: 'Playfair Display', serif; font-size: 1.2rem; font-weight: 600; }
+.cal-head a { font-size: 1.3rem; line-height: 44px; }
+.cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.cal-dow { text-align: center; font-family: 'Crimson Pro', serif; font-size: 0.85rem; color: var(--ink-muted); }
+.cal-day { min-height: 48px; border-radius: var(--radius); padding: 0.2rem 0.35rem; display: flex; flex-direction: column; justify-content: space-between; line-height: 1.2; color: var(--ink-muted); font-family: 'Crimson Pro', serif; font-size: 0.8rem; }
+.cal-day strong { align-self: flex-end; font-size: 1rem; font-weight: 400; }
+a.cal-day:hover { outline: 2px solid var(--gold-light); color: inherit; }
+.cal-today { outline: 2px solid var(--ink); }
+.cal-empty { background: var(--cream); color: var(--ink-muted); }
+.cal-partial { background: var(--parchment-mid); color: var(--ink-soft); }
+.cal-successful, a.cal-successful:hover { background: var(--sage); color: #fff; }
+.cal-perfect, a.cal-perfect:hover { background: var(--gold-light); color: var(--ink); }
+.cal-key { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.9rem; font-family: 'Crimson Pro', serif; font-size: 0.88rem; line-height: 1.4; }
+.cal-key span { padding: 0.1rem 0.55rem; border-radius: var(--radius); }
+.rates { list-style: none; }
+.rates li { display: grid; grid-template-columns: 1fr auto; column-gap: 1rem; padding: 0.35rem 0; line-height: 1.5; }
+.rates em { font-family: 'Crimson Pro', serif; color: var(--ink-muted); }
+.rate-num { font-family: 'Crimson Pro', serif; color: var(--ink-muted); }
+.rate-bar { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--parchment-mid); overflow: hidden; }
+.rate-bar span { display: block; height: 100%; background: var(--gold); }
+</style>
+{% endblock %}

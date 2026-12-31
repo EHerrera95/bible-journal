@@ -1,0 +1,8 @@
+<div class="form-field"><label for="{{ form.name.id_for_label }}">Name</label>{{ form.name }}{{ form.name.errors }}</div>
+<div class="form-field"><label for="{{ form.detail.id_for_label }}">Note (optional)</label>{{ form.detail }}{{ form.detail.errors }}</div>
+<div class="set-pair">
+    <div class="form-field"><label for="{{ form.category.id_for_label }}">Category</label>{{ form.category }}{{ form.category.errors }}</div>
+    <div class="form-field"><label for="{{ form.points.id_for_label }}">Points</label>{{ form.points }}{{ form.points.errors }}</div>
+</div>
+<label class="set-check">{{ form.is_core }} <span>Needed for a Perfect Day</span></label>
+<label class="set-check">{{ form.active }} <span>On the checklist</span></label>

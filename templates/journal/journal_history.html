@@ -170,6 +170,43 @@
 }
 </style>
 
+{% url 'export' as export_url %}
+{% if export_url %}
+<div class="card" style="margin-top:1.5rem;">
+    <h2 class="card-title">Save a copy</h2>
+    <p>One file with every entry, chapter, plan day and Perfect Day. Keep it somewhere private, like Files or Drive.</p>
+    <a href="{{ export_url }}" class="btn btn-ghost" id="save-copy" download style="margin-top:0.75rem;">Save my journal</a>
+    <p id="save-msg" role="status" style="margin-top:0.5rem;" hidden></p>
+</div>
+<script>
+// The iPhone home-screen app has no download button, so use the share sheet there.
+(function () {
+    const link = document.getElementById("save-copy"), msg = document.getElementById("save-msg");
+    if (!navigator.canShare || !matchMedia("(display-mode: standalone)").matches) return;
+    const say = (text) => { msg.textContent = text; msg.hidden = false; };
+    let file = null;
+    link.addEventListener("click", async (e) => {
+        e.preventDefault();
+        try {
+            if (!file) {
+                const res = await fetch(link.href);
+                if (!res.ok || res.redirected) throw new Error("export failed");
+                const name = "bible-journal-" + new Date().toLocaleDateString("en-CA") + ".json";
+                file = new File([await res.blob()], name, { type: "application/json" });
+                if (!navigator.canShare({ files: [file] })) file = new File([file], name + ".txt", { type: "text/plain" });
+            }
+            await navigator.share({ files: [file] });
+            file = null;
+            msg.hidden = true;
+        } catch (err) {
+            if (err.name === "AbortError") { file = null; return; }
+            say(err.name === "NotAllowedError" ? "Ready. Tap Save again." : "That didn't work. Check your connection and try again.");
+        }
+    });
+})();
+</script>
+{% endif %}
+
 <script>
 function goBackfill() {
     const d = document.getElementById("backfill-date").value;

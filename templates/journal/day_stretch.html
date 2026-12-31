@@ -1,0 +1,116 @@
+{% extends "journal/base.html" %}
+{% block title %}Stretch Routine — Bible Journal{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1 class="page-title">Stretch Routine</h1>
+    <p class="page-subtitle">About {{ minutes }} minutes, best right after your mile</p>
+</div>
+
+<div class="card st-player" id="player">
+    <p class="st-step" id="st-step">{{ stretches|length }} stretches</p>
+    <h2 class="st-name" id="st-name" aria-live="polite">Ready when you are</h2>
+    <p class="st-time" id="st-time">0:30</p>
+    <div class="action-row" style="justify-content:center; margin-top:0.75rem;">
+        <button type="button" class="btn btn-gold" id="st-go">Start</button>
+        <button type="button" class="btn btn-ghost" id="st-skip" hidden>Skip</button>
+    </div>
+</div>
+
+<p class="st-note">Breathe slowly and don't bounce. Stop at mild tension. If something hurts, ease off or skip it.</p>
+
+<ol class="st-list">
+    {% for s in stretches %}
+    <li class="card" data-name="{{ s.name }}" data-sides="{{ s.sides }}" data-seconds="{{ s.seconds }}">
+        <h3>{{ forloop.counter }}. {{ s.name }}</h3>
+        <p class="st-meta">{{ s.seconds }} seconds{% if s.sides == 2 %} each side{% endif %}. Feel it: {{ s.feel|lower }}.</p>
+        <ul>{% for step in s.how %}<li>{{ step }}</li>{% endfor %}</ul>
+    </li>
+    {% endfor %}
+</ol>
+
+<a href="{% url 'today' %}" class="back-link">← Back to Today</a>
+
+<style>
+.st-player { text-align: center; position: sticky; top: calc(64px + env(safe-area-inset-top)); z-index: 10; box-shadow: var(--shadow-md); }
+.st-step, .st-meta { font-family: 'Crimson Pro', serif; color: var(--ink-muted); }
+.st-name { font-family: 'Playfair Display', serif; font-size: 1.3rem; font-weight: 600; line-height: 1.3; }
+.st-time { font-family: 'Playfair Display', serif; font-size: 2.8rem; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums lining-nums; }
+.st-note { margin-bottom: 1.5rem; }
+.st-list { list-style: none; }
+.st-list h3 { font-family: 'Playfair Display', serif; font-size: 1.12rem; font-weight: 600; }
+.st-list ul { margin: 0.5rem 0 0 1.1rem; }
+.st-list li.card { scroll-margin-top: calc(290px + env(safe-area-inset-top)); margin-bottom: 1rem; }
+.st-list li.current { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold); }
+</style>
+
+<script>
+(function () {
+    const $ = (id) => document.getElementById(id);
+    const cards = [...document.querySelectorAll(".st-list > li")];
+    const GET_READY = 6;
+    // Each hold gets a few seconds to move into position first.
+    const steps = cards.flatMap((el, n) =>
+        Array.from({ length: +el.dataset.sides }, (_, side) => ({
+            el, n, seconds: +el.dataset.seconds,
+            name: el.dataset.name + (el.dataset.sides === "2" ? (side ? ", right side" : ", left side") : ""),
+        })));
+
+    let at = -1, resting = true, endsAt = 0, left = 0, timer = null, audio = null, lock = null;
+
+    function beep(freq) {
+        if (!audio) return;
+        const o = audio.createOscillator(), g = audio.createGain();
+        o.frequency.value = freq; g.gain.value = 0.15;
+        o.connect(g).connect(audio.destination);
+        o.start(); o.stop(audio.currentTime + 0.18);
+    }
+    async function stayAwake() {
+        try { lock = await navigator.wakeLock.request("screen"); } catch (e) { /* not supported */ }
+    }
+    function show() {
+        const s = Math.max(0, Math.ceil(left));
+        $("st-time").textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+    }
+    function begin(i, rest) {
+        at = i; resting = rest;
+        const step = steps[i];
+        left = rest ? GET_READY : step.seconds;
+        endsAt = Date.now() + left * 1000;
+        $("st-step").textContent = (rest ? "Get into position" : "Hold") + " · " + (step.n + 1) + " of " + cards.length;
+        $("st-name").textContent = step.name;
+        cards.forEach((c) => c.classList.toggle("current", c === step.el));
+        if (rest) step.el.scrollIntoView({ behavior: "smooth", block: "start" });
+        show();
+    }
+    function next() {
+        if (resting) { beep(880); begin(at, false); }
+        else { beep(520); at + 1 < steps.length ? begin(at + 1, true) : finish(); }
+    }
+    function tick() {
+        left = (endsAt - Date.now()) / 1000;
+        if (left <= 0) next(); else show();
+    }
+    function run() { endsAt = Date.now() + left * 1000; timer = setInterval(tick, 200); $("st-go").textContent = "Pause"; stayAwake(); }
+    function stop() { clearInterval(timer); timer = null; if (lock) { lock.release(); lock = null; } }
+    function finish() {
+        stop(); at = -1;
+        cards.forEach((c) => c.classList.remove("current"));
+        $("st-step").textContent = "Done";
+        $("st-name").textContent = "Go check it off";
+        $("st-time").textContent = "✓";
+        $("st-go").textContent = "Start over";
+        $("st-skip").hidden = true;
+    }
+
+    $("st-go").addEventListener("click", () => {
+        if (timer) { stop(); $("st-go").textContent = "Resume"; return; }
+        try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch (e) { /* silent */ }
+        if (at < 0) begin(0, true);
+        $("st-skip").hidden = false;
+        run();
+    });
+    $("st-skip").addEventListener("click", () => { at + 1 < steps.length ? begin(at + 1, true) : finish(); });
+})();
+</script>
+{% endblock %}

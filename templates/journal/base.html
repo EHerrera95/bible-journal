@@ -227,7 +227,13 @@
         .tabbar { display: none; }
 
         /* Responsive */
-        @media (max-width: 600px) {
+        .nav-brand, .nav-links a, .nav-logout-btn { white-space: nowrap; }
+        @media (max-width: 960px) {
+            .nav { padding-left: 1rem; padding-right: 1rem; }
+            .nav-links { gap: 0.8rem; }
+            .nav-links a, .nav-logout-btn { font-size: 0.8rem; letter-spacing: 0.02em; }
+        }
+        @media (max-width: 760px) {
             .page-wrapper { padding: 1.5rem 1rem calc(5.5rem + env(safe-area-inset-bottom)); }
             .page-title { font-size: 1.6rem; }
             .card, .plan-card, .verse-hero { padding: 1.25rem; }
@@ -263,6 +269,7 @@
         {% if user.is_authenticated %}
         <ul class="nav-links">
             <li><a href="{% url 'today' %}">Today</a></li>
+            <li><a href="{% url 'day_history' %}">Perfect Days</a></li>
             <li><a href="{% url 'journal_free' %}">Free Entry</a></li>
             <li><a href="{% url 'schedule' %}">Schedule</a></li>
             <li><a href="{% url 'progress' %}">Progress</a></li>

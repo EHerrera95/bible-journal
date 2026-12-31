@@ -1,0 +1,117 @@
+{% comment %} Perfect Day checklist card. Needs `day` from habits.day_summary(). {% endcomment %}
+<section class="card day-card tier-{{ day.score.tier }}" id="day-card" data-date="{{ day.date|date:'Y-m-d' }}">
+    <div class="day-head">
+        <svg class="day-ring" viewBox="0 0 80 80" role="img" aria-labelledby="day-points">
+            <circle class="ring-track" cx="40" cy="40" r="34" pathLength="100"/>
+            <circle class="ring-fill" id="day-ring" cx="40" cy="40" r="34" pathLength="100"
+                    stroke-dasharray="{{ day.score.pct }} 100" transform="rotate(-90 40 40)"/>
+            <text x="40" y="48" text-anchor="middle" id="day-earned">{{ day.score.earned }}</text>
+        </svg>
+        <div>
+            <h2 class="day-tier" id="day-tier" aria-live="polite">{{ day.score.label }}</h2>
+            <p class="day-meta" id="day-points"><span id="day-earned2">{{ day.score.earned }}</span> of {{ day.score.possible }} points<span id="day-bonus">{% if day.score.bonus %} · +{{ day.score.bonus }} bonus{% endif %}</span></p>
+            <p class="day-meta">Streaks: <strong id="streak-perfect">{{ day.streaks.perfect.current }}</strong> perfect · <strong id="streak-successful">{{ day.streaks.successful.current }}</strong> successful</p>
+        </div>
+    </div>
+
+    <p class="day-error" id="day-error" role="alert" hidden></p>
+
+    <ul class="day-list">
+        {% for row in day.core %}{% include "journal/_day_row.html" %}{% endfor %}
+    </ul>
+    {% if day.bonus %}
+    <h3 class="day-sub">Bonus</h3>
+    <ul class="day-list">
+        {% for row in day.bonus %}{% include "journal/_day_row.html" %}{% endfor %}
+    </ul>
+    {% endif %}
+
+    <p class="day-links">
+        <a href="{% url 'day_history' %}">Calendar and streaks</a>
+        <a href="{% url 'day_settings' %}">Edit checklist</a>
+    </p>
+</section>
+
+<style>
+.day-head { display: flex; align-items: center; gap: 1.1rem; margin-bottom: 1rem; }
+.day-ring { width: 84px; height: 84px; flex: none; }
+.day-ring circle { fill: none; stroke-width: 7; }
+.ring-track { stroke: var(--parchment-mid); }
+.ring-fill { stroke: var(--ink-muted); transition: stroke-dasharray 0.35s; }
+.tier-successful .ring-fill { stroke: var(--sage); }
+.tier-perfect .ring-fill { stroke: var(--gold); }
+.day-ring text { font-family: 'Playfair Display', serif; font-size: 24px; font-weight: 700; fill: var(--ink); }
+.day-tier { font-family: 'Playfair Display', serif; font-size: 1.25rem; font-weight: 600; line-height: 1.3; }
+.day-meta { font-family: 'Crimson Pro', serif; font-size: 0.98rem; line-height: 1.5; color: var(--ink-soft); }
+.day-list { list-style: none; }
+.day-row { display: flex; align-items: center; gap: 0.75rem; border-top: 1px solid var(--parchment-mid); }
+.day-row label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.8rem; padding: 0.6rem 0; min-height: 52px; cursor: pointer; }
+.day-row input { width: 1.4rem !important; height: 1.4rem; flex: none; accent-color: var(--gold); cursor: pointer; }
+.day-row input:disabled, .day-row input:disabled + span { cursor: default; }
+.day-row-name { display: block; line-height: 1.35; }
+.day-row-detail { display: block; font-family: 'Crimson Pro', serif; font-size: 0.9rem; line-height: 1.35; color: var(--ink-muted); }
+.day-row.is-done .day-row-name { color: var(--ink-muted); }
+.day-row > a { font-family: 'Crimson Pro', serif; font-size: 0.95rem; padding: 0.7rem 0.25rem; white-space: nowrap; }
+.day-row-points { font-family: 'Crimson Pro', serif; font-size: 0.95rem; color: var(--ink-muted); min-width: 1.6rem; text-align: right; font-variant-numeric: tabular-nums; }
+.day-sub { font-family: 'Playfair Display', serif; font-size: 1.02rem; font-weight: 600; margin: 1.1rem 0 0.4rem; }
+.day-links { display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem; border-top: 1px solid var(--parchment-mid); padding-top: 0.8rem; font-family: 'Crimson Pro', serif; }
+.day-error { color: var(--rust); font-family: 'Crimson Pro', serif; margin-bottom: 0.5rem; }
+@media (prefers-reduced-motion: reduce) { .ring-fill { transition: none; } }
+</style>
+
+<script>
+(function () {
+    const card = document.getElementById("day-card");
+    const $ = (id) => document.getElementById(id);
+    let queue = Promise.resolve();  // one save at a time, so answers arrive in order
+
+    function paint(data) {
+        const s = data.score;
+        card.className = "card day-card tier-" + s.tier;
+        $("day-ring").setAttribute("stroke-dasharray", s.pct + " 100");
+        $("day-earned").textContent = $("day-earned2").textContent = s.earned;
+        $("day-tier").textContent = s.label;
+        $("day-bonus").textContent = s.bonus ? " · +" + s.bonus + " bonus" : "";
+        $("streak-perfect").textContent = data.streaks.perfect.current;
+        $("streak-successful").textContent = data.streaks.successful.current;
+    }
+
+    async function save(box) {
+        const want = box.checked;
+        try {
+            const res = await fetch("{% url 'day_toggle' %}", {
+                method: "POST",
+                headers: { "Content-Type": "application/x-www-form-urlencoded", "X-CSRFToken": "{{ csrf_token }}" },
+                body: new URLSearchParams({ item: box.dataset.item, date: card.dataset.date, done: want ? "1" : "0" }),
+            });
+            const data = await res.json();
+            if (!data.ok) throw new Error(data.error);
+            paint(data);
+            $("day-error").hidden = true;
+        } catch (e) {
+            box.checked = !want;
+            $("day-error").textContent = "That didn't save. Check your connection and tap it again.";
+            $("day-error").hidden = false;
+        }
+        box.closest(".day-row").classList.toggle("is-done", box.checked);
+        box.disabled = false;
+    }
+
+    card.addEventListener("change", (e) => {
+        const box = e.target;
+        if (!box.dataset.item) return;
+        box.disabled = true;
+        queue = queue.then(() => save(box));
+    });
+
+    {% if day.is_today %}
+    // The home-screen app can stay open overnight: reload when the date rolls over.
+    const opened = new Date().toDateString();
+    document.addEventListener("visibilitychange", () => {
+        if (!document.hidden && new Date().toDateString() !== opened) location.reload();
+    });
+    {% endif %}
+    // Coming back with the Back button should show fresh automatic check-offs.
+    window.addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });
+})();
+</script>

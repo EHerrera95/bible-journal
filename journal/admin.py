@@ -286,3 +286,33 @@ class DailyVerseAdmin(admin.ModelAdmin):
 class PushSubscriptionAdmin(admin.ModelAdmin):
     list_display    = ("user", "created_at", "user_agent")
     readonly_fields = ("endpoint", "p256dh", "auth", "user_agent", "created_at")
+
+
+# ── Perfect Day tracker ──────────────────────────────────────────────────────
+
+from .models import CleaningZone, HabitCheck, HabitItem, ZoneTask  # noqa: E402
+
+
+@admin.register(HabitItem)
+class HabitItemAdmin(admin.ModelAdmin):
+    list_display = ("name", "user", "category", "points", "is_core", "auto_source", "active", "sort_order")
+    list_filter  = ("user", "category", "is_core", "active")
+
+
+@admin.register(HabitCheck)
+class HabitCheckAdmin(admin.ModelAdmin):
+    list_display   = ("date", "item", "user", "checked", "points", "is_core")
+    list_filter    = ("user", "checked")
+    date_hierarchy = "date"
+    raw_id_fields  = ("user", "item")
+
+
+class ZoneTaskInline(admin.TabularInline):
+    model = ZoneTask
+    extra = 1
+
+
+@admin.register(CleaningZone)
+class CleaningZoneAdmin(admin.ModelAdmin):
+    list_display = ("week", "name")
+    inlines      = [ZoneTaskInline]
